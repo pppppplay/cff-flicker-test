@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<title>CFF 閃爍測試</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<main>
+<h1>CFF 閃爍測試</h1>
+<!-- 設定區：左邊是燈光預覽，右邊是設定 -->
+<div class="top">
+<div id="pre"><div id="lamp"></div></div>
+<div class="f">
+<label class="w">使用者代號<input id="uid" autocomplete="off" maxlength="40"></label>
+<div class="seg w" id="mode"><button data-v="up">愈閃愈快</button><button data-v="down">愈閃愈慢</button></div>
+<label>起始頻率 (Hz)<input id="f0" type="number" inputmode="decimal" min="0.5" max="200" step="any"></label>
+<label>終點頻率 (Hz)<input id="f1" type="number" inputmode="decimal" min="0.5" max="200" step="any"></label>
+<label>變化秒數<input id="sec" type="number" inputmode="decimal" min="1" max="600" step="any"></label>
+<div class="w"><div style="font-size:14px">閃爍光顏色</div><div class="sw" id="sw"></div></div>
+<div class="seg w" id="shape"><button data-v="circle">圓形燈</button><button data-v="full">全螢幕</button></div>
+<label class="ck w"><input id="safe" type="checkbox"><span>已確認使用者沒有癲癇或光敏感病史。閃光可能誘發癲癇，不舒服請立刻停止並移開視線。</span></label>
+<div class="go w"><button id="bScreen">螢幕測試</button><button id="bVR">VR 測試</button><button id="bAR">AR 測試</button></div>
+<p id="info" class="w" role="status"></p>
+</div>
+</div>
+
+<!-- 測試紀錄區 -->
+<h2>測試紀錄</h2>
+<p id="last">還沒有紀錄。</p>
+<div class="act"><button id="save">匯出 CSV</button><button id="copy">複製 CSV</button><button id="undo">刪除最後一筆</button><button id="clear">全部清除</button></div>
+<div class="scroll"><table id="tb"></table></div>
+<h2>操作方式</h2>
+<p>1. 按下測試後，燈會先穩定亮著。點一下畫面（電腦按空白鍵，VR、AR 按扳機）開始閃爍。<br>
+2. 愈閃愈快：看不出閃爍時再點一下。愈閃愈慢：開始看到閃爍時再點一下。<br>
+3. 停止當下的頻率會自動記錄。按 Esc 或右上角「取消」則不記錄。</p>
+</main>
+
+<!-- 螢幕測試時才顯示的全螢幕畫面 -->
+<div id="stage"><canvas id="cv"></canvas><div id="tip"><span>點一下開始</span></div><button id="x">取消</button></div>
+
+<!-- 依序載入，後面的檔案會用到前面的功能，請勿調換順序 -->
+<script src="js/waveform.js"></script>
+<script src="js/test-run.js"></script>
+<script src="js/settings.js"></script>
+<script src="js/records.js"></script>
+<script src="js/screen-test.js"></script>
+<script src="js/xr-test.js"></script>
+<script src="js/main.js"></script>
+</body>
+</html>

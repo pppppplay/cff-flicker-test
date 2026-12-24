@@ -1,0 +1,37 @@
+"use strict";
+/*
+ * waveform.js：計算燈光「現在應該多亮」
+ * 只有數學計算，不碰畫面，所以可以單獨測試。
+ */
+
+// 設備能可靠呈現的最高閃爍頻率＝更新率的 45%
+// 例：60 Hz → 27 Hz，120 Hz → 54 Hz，240 Hz → 108 Hz
+const DISPLAY_LIMIT_RATIO = 0.45;
+
+/**
+ * 算出某個時間點的亮度（0 全暗，1 全亮）。
+ * 低頻時接近「全亮／全暗」切換，高頻時平滑轉為正弦波，減少取樣造成的假影。
+ * @param {number} phase 目前在一個閃爍週期中的位置（0 到 1）
+ * @param {number} freq  目前頻率（Hz）
+ * @param {number} limit 設備上限（Hz）
+ */
+function waveBrightness(phase, freq, limit) {
+  const sharpness = Math.max(0.01, 0.5 * (limit / freq - 1)); // 愈大愈接近方波
+  return 0.5 + 0.5 * Math.tanh(sharpness * Math.sin(2 * Math.PI * phase)) / Math.tanh(sharpness);
+}
+
+// 螢幕的色碼數值和實際亮度不成正比，以下兩個函式負責換算（sRGB 標準公式）
+function srgbToLinear(c) {
+  return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+}
+function linearToSrgb(c) {
+  return c <= 0.0031308 ? 12.92 * c : 1.055 * c ** (1 / 2.4) - 0.055;
+}
+
+// 把 "#ff0000" 這種色碼套用亮度，回傳 [紅, 綠, 藍]，每個值 0 到 1
+function colorAtBrightness(hex, brightness) {
+  return [1, 3, 5].map(i => {
+    const channel = parseInt(hex.slice(i, i + 2), 16) / 255;
+    return linearToSrgb(srgbToLinear(channel) * brightness);
+  });
+}
