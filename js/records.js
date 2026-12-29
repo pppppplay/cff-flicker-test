@@ -9,7 +9,8 @@ const DEVICE_NAMES = { screen: "螢幕", vr: "VR", ar: "AR" };
 
 // 把色碼換成顏色名稱；自己調的顏色沒有名稱，顯示「自訂」加色碼
 function colorName(hex) {
-  const found = COLORS.find(([, code]) => code === hex.toLowerCase());
+  const target = String(hex ?? "").trim().toLowerCase();
+  const found = COLORS.find(([, code]) => code.toLowerCase() === target);
   return found ? found[0] + "色" : `自訂 ${hex}`;
 }
 
@@ -25,6 +26,7 @@ function addRecord(run) {
   records.push({
     time: localTime(), uid: run.uid, device: run.device, mode: run.mode,
     f0: run.f0, f1: run.f1, sec: run.sec, color: run.color, shape: run.shape,
+    snapToRate: !!run.snapToRate,
     f: run.result === "stopped" ? +run.freq.toFixed(2) : null,   // 停止當下的頻率；沒按停止則留空
     t: +run.elapsedSeconds().toFixed(2),
     res: run.result,
@@ -56,10 +58,10 @@ function renderRecords() {
     const row = table.insertRow();
     cells.forEach(text => { const cell = document.createElement(tag); cell.textContent = text; row.append(cell); });
   };
-  if (records.length) addRow(["使用者", "停止頻率", "方向", "起始→終點", "秒數", "每秒變化", "顏色", "形狀", "設備", "時間", "備註"], "th");
+  if (records.length) addRow(["使用者", "停止頻率", "方向", "起始→終點", "秒數", "每秒變化", "顏色", "形狀", "更新率對齊", "設備", "時間", "備註"], "th");
   records.slice(-200).reverse().forEach(r => addRow([
     r.uid, r.f === null ? "—" : r.f.toFixed(1) + " Hz", MODE_NAMES[r.mode], `${r.f0}→${r.f1} Hz`, r.sec, tidy(ratePerSecond(r.f0, r.f1, r.sec)) + " Hz",
-    colorName(r.color), SHAPE_NAMES[r.shape], DEVICE_NAMES[r.device], r.time, recordNote(r)], "td"));
+    colorName(r.color), SHAPE_NAMES[r.shape], r.snapToRate ? "開" : "關", DEVICE_NAMES[r.device], r.time, recordNote(r)], "td"));
 
   const last = records[records.length - 1], box = $("last");
   box.textContent = last ? "" : "還沒有紀錄。";
@@ -75,6 +77,7 @@ function renderRecords() {
 const CSV_COLUMNS = [
   ["時間", r => r.time], ["使用者代號", r => r.uid], ["設備", r => DEVICE_NAMES[r.device]], ["方向", r => MODE_NAMES[r.mode]],
   ["起始頻率Hz", r => r.f0], ["終點頻率Hz", r => r.f1], ["設定秒數", r => r.sec], ["每秒變化Hz", r => +ratePerSecond(r.f0, r.f1, r.sec).toFixed(3)], ["顏色", r => colorName(r.color)], ["形狀", r => SHAPE_NAMES[r.shape]],
+  ["配合更新率", r => r.snapToRate ? "開" : "關"],
   ["停止頻率Hz", r => r.f], ["經過秒數", r => r.t], ["結果", r => r.res === "stopped" ? "已停止" : "時間到未停止"],
   ["更新率Hz", r => r.hz], ["設備上限Hz", r => r.limit], ["超過設備上限", r => r.over ? "是" : "否"], ["掉格數", r => r.drop],
   ["裝置支援更新率", r => r.rates], ["裝置回報更新率", r => r.reported], ["切換更新率錯誤", r => r.rateError]
