@@ -1,7 +1,7 @@
 "use strict";
 /*
  * settings.js：設定畫面
- * 管理使用者代號、方向、頻率、秒數、每秒變化量、顏色、形狀，並檢查輸入是否正確。
+ * 管理使用者代號、方向、頻率、秒數、每秒變化量、顏色、形狀、更新率對齊開關，並檢查輸入是否正確。
  * 也負責顯示硬體偵測結果。
  */
 const $ = id => document.getElementById(id);
@@ -21,7 +21,8 @@ const DEFAULT_SETTINGS = {
   up: { f0: 1, f1: 60, sec: 60 },          // f0 起始頻率，f1 終點頻率，sec 秒數
   down: { f0: 100, f1: 10, sec: 90 },
   color: "#ffffff",
-  shape: "circle"                          // circle 圓形燈，full 全螢幕
+  shape: "circle",                         // circle 圓形燈，full 全螢幕
+  snapToRate: false                        // 預設關：是否貼齊最接近且可整除更新率的頻率
 };
 const COLORS = [["白", "#ffffff"], ["紅", "#ff0000"], ["綠", "#00ff00"], ["藍", "#0000ff"], ["黃", "#ffff00"]];
 const LIMIT_TOLERANCE = 0.2;                // 每次量到的上限會有微小誤差（Hz）
@@ -35,7 +36,14 @@ const xrSupported = { vr: false, ar: false };
 
 // 這次測試要用的設定值
 function currentConfig() {
-  return { ...settings[settings.mode], uid: settings.uid.trim(), mode: settings.mode, color: settings.color, shape: settings.shape };
+  return {
+    ...settings[settings.mode],
+    uid: settings.uid.trim(),
+    mode: settings.mode,
+    color: settings.color,
+    shape: settings.shape,
+    snapToRate: settings.snapToRate
+  };
 }
 
 // 檢查設定，回傳錯誤訊息；沒問題則回傳空字串
@@ -60,6 +68,8 @@ function renderSettings() {
   showRate();
   for (const group of ["mode", "shape"])
     for (const button of $(group).children) button.setAttribute("aria-pressed", button.dataset.v === settings[group]);
+  for (const button of $("snapRate").children)
+    button.setAttribute("aria-pressed", button.dataset.v === (settings.snapToRate ? "on" : "off"));
   $("lamp").className = settings.shape;
   $("lamp").style.background = settings.color;
 }
@@ -143,6 +153,11 @@ function setupSettings() {
   for (const group of ["mode", "shape"]) $(group).onclick = e => {
     if (!e.target.dataset.v) return;
     settings[group] = e.target.dataset.v; renderSettings(); showMessage("");
+  };
+  $("snapRate").onclick = e => {
+    if (!e.target.dataset.v) return;
+    settings.snapToRate = e.target.dataset.v === "on";
+    renderSettings(); showMessage("");
   };
   const setColor = hex => { settings.color = hex; renderSettings(); updateControls(); };
   $("sw").onclick = e => { if (e.target.dataset.c) setColor(e.target.dataset.c); };
