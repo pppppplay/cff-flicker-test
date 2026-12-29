@@ -10,4 +10,4 @@ setupXrTest();
 
 renderSettings();
 renderRecords();
-updateControls();
+runDetection();        // 一開始先偵測硬體上限

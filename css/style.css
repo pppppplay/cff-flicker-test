@@ -11,17 +11,22 @@ button:disabled{opacity:.45;cursor:default}:focus-visible{outline:3px solid #2f7
 input:not([type=checkbox]){width:100%;border:1px solid var(--line);background:var(--bg);padding:8px 10px}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 
+/* ===== 硬體上限偵測結果 ===== */
+.hw{display:flex;gap:8px 24px;flex-wrap:wrap;align-items:center;justify-content:space-between;background:var(--soft);border-radius:8px;padding:10px 16px;margin-bottom:20px}
+.hw>div:first-child{flex:1 1 280px}#hw{font-size:18px}#hwNote{font-size:14px}
+
 /* ===== 設定區：燈光預覽與各項設定 ===== */
 .top{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.25fr);gap:28px}
 #pre{background:#000;border-radius:8px;min-height:260px;display:grid;place-items:center;position:relative;overflow:hidden}
 #lamp{width:44%;aspect-ratio:1;border-radius:50%}#lamp.full{position:absolute;inset:0;width:auto;border-radius:0;aspect-ratio:auto}
 .f{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;align-items:end}.f label{font-size:14px}.w{grid-column:1/-1}
+.nums{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px;align-items:end}
 .seg{display:flex;gap:8px;flex-wrap:wrap}.seg button{flex:1 1 130px}.seg button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
 .sw{display:flex;gap:8px;flex-wrap:wrap}.sw button{width:44px;padding:0}.sw input{width:64px!important;padding:3px!important}
 .go{display:flex;gap:10px;flex-wrap:wrap}.go button{flex:1 1 130px;font-weight:700}#bScreen{background:var(--key);color:#101418;border-color:var(--key)}
 .ck{display:flex;gap:10px;font-size:15px!important}.ck input{min-height:0;width:20px;height:20px;flex:none;margin-top:2px}
 #info{font-size:14px;margin:0}
-@media(max-width:720px){.top{grid-template-columns:minmax(0,1fr)}#pre{min-height:170px}#lamp{width:120px}}
+@media(max-width:720px){.nums{grid-template-columns:repeat(2,minmax(0,1fr))}.top{grid-template-columns:minmax(0,1fr)}#pre{min-height:170px}#lamp{width:120px}}
 
 /* ===== 測試紀錄區：最近結果與表格 ===== */
 .scroll{overflow-x:auto}table{border-collapse:collapse;width:100%}th,td{text-align:left;padding:9px 12px 9px 0;border-bottom:1px solid var(--soft);font-size:14px;white-space:nowrap}

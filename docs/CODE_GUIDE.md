@@ -7,6 +7,7 @@
 ```
 開啟網頁（index.html）
   → main.js 啟動各部分
+  → hardware.js 偵測螢幕更新率，算出設備上限
   → settings.js 使用者輸入設定，檢查是否正確
   → screen-test.js（螢幕）或 xr-test.js（VR、AR）顯示燈光
        每一格畫面都問 test-run.js：「現在頻率多少？」
@@ -24,8 +25,19 @@
 | 函式 | 用途 |
 |---|---|
 | `waveBrightness` | 依頻率和時間位置算出亮度，低頻像開關燈，高頻為正弦波 |
+| `ratePerSecond`、`secondsNeeded` | 每秒變化量與秒數互相換算 |
 | `srgbToLinear`、`linearToSrgb` | 色碼與實際亮度互相換算 |
 | `colorAtBrightness` | 把選擇的顏色套上目前亮度 |
+
+### js/hardware.js：偵測硬體上限
+
+| 函式 | 用途 |
+|---|---|
+| `detectHardware` | 量 120 格畫面的間隔，算出更新率和上限 |
+| `estimateRefreshRate` | 由畫面間隔算出更新率，會排除偶發的掉格 |
+| `displayLimit` | 上限 = 更新率 × 45% |
+
+量到的是瀏覽器目前更新畫面的速度，不是用儀器量螢幕發出的光。每次測試開始時會再量一次，CSV 記錄的是測試當下的數值。
 
 ### js/test-run.js：測試核心
 
@@ -52,6 +64,8 @@
 |---|---|
 | `currentConfig` | 取得這次測試的設定值 |
 | `settingsError` | 檢查輸入，有問題就回傳提示文字 |
+| `showRate`、`applyRate` | 顯示每秒變化量；使用者修改時反算秒數 |
+| `renderHardware`、`applyLimit` | 顯示偵測結果；把設備上限填入設定 |
 | `renderSettings` | 把設定顯示到畫面上 |
 | `updateControls` | 決定測試按鈕能不能按 |
 
@@ -91,6 +105,7 @@
 | 想改什麼 | 位置 |
 |---|---|
 | 預設頻率、秒數、顏色 | `js/settings.js` 的 `DEFAULT_SETTINGS` |
+| 設備上限的比例（45%） | `js/waveform.js` 的 `DISPLAY_LIMIT_RATIO` |
 | 可選的常用顏色 | `js/settings.js` 的 `COLORS` |
 | CSV 欄位 | `js/records.js` 的 `CSV_COLUMNS` |
 | 螢幕圓形燈大小 | `js/screen-test.js` 的 `drawLamp` |
@@ -105,6 +120,7 @@
 |---|---|
 | 時間、使用者代號、設備、方向 | 測試的基本資料 |
 | 起始頻率Hz、終點頻率Hz、設定秒數、顏色、形狀 | 當次設定值 |
+| 每秒變化Hz | 每秒增加或減少多少 Hz |
 | 停止頻率Hz | 使用者按停止時的頻率，未停止則空白 |
 | 經過秒數 | 從開始閃爍到結束的時間 |
 | 結果 | 已停止，或時間到未停止 |

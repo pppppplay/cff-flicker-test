@@ -62,13 +62,10 @@ class TestRun {
     return false;
   }
 
-  // 開始閃爍：去掉最快和最慢各四分之一，取中間的平均算出更新率
+  // 開始閃爍：每次測試都重新量更新率，因為全螢幕、VR、AR 的更新率可能不同
   begin() {
-    const sorted = [...this.frameTimes].sort((a, b) => a - b);
-    const quarter = sorted.length >> 2;
-    const middle = sorted.slice(quarter, -quarter);
-    this.refreshRate = 1000 / (middle.reduce((a, b) => a + b) / middle.length);
-    this.limit = DISPLAY_LIMIT_RATIO * this.refreshRate;
+    this.refreshRate = estimateRefreshRate(this.frameTimes);
+    this.limit = displayLimit(this.refreshRate);
     this.state = "running";
   }
 

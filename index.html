@@ -9,15 +9,24 @@
 <body>
 <main>
 <h1>CFF 閃爍測試</h1>
+<!-- 硬體上限偵測結果 -->
+<div class="hw">
+<div role="status"><strong id="hw">正在偵測硬體上限…</strong><div id="hwNote"></div></div>
+<div class="act"><button id="detect">重新偵測</button><button id="useLimit">套用設備上限</button></div>
+</div>
+
 <!-- 設定區：左邊是燈光預覽，右邊是設定 -->
 <div class="top">
 <div id="pre"><div id="lamp"></div></div>
 <div class="f">
 <label class="w">使用者代號<input id="uid" autocomplete="off" maxlength="40"></label>
 <div class="seg w" id="mode"><button data-v="up">愈閃愈快</button><button data-v="down">愈閃愈慢</button></div>
+<div class="nums w">
 <label>起始頻率 (Hz)<input id="f0" type="number" inputmode="decimal" min="0.5" max="200" step="any"></label>
 <label>終點頻率 (Hz)<input id="f1" type="number" inputmode="decimal" min="0.5" max="200" step="any"></label>
 <label>變化秒數<input id="sec" type="number" inputmode="decimal" min="1" max="600" step="any"></label>
+<label><span id="rateName">每秒增加 (Hz)</span><input id="rate" type="number" inputmode="decimal" min="0.001" step="any"></label>
+</div>
 <div class="w"><div style="font-size:14px">閃爍光顏色</div><div class="sw" id="sw"></div></div>
 <div class="seg w" id="shape"><button data-v="circle">圓形燈</button><button data-v="full">全螢幕</button></div>
 <label class="ck w"><input id="safe" type="checkbox"><span>已確認使用者沒有癲癇或光敏感病史。閃光可能誘發癲癇，不舒服請立刻停止並移開視線。</span></label>
@@ -32,6 +41,7 @@
 <div class="act"><button id="save">匯出 CSV</button><button id="copy">複製 CSV</button><button id="undo">刪除最後一筆</button><button id="clear">全部清除</button></div>
 <div class="scroll"><table id="tb"></table></div>
 <h2>操作方式</h2>
+<p>秒數和「每秒增加」會互相換算，改其中一個，另一個會自動更新。</p>
 <p>1. 按下測試後，燈會先穩定亮著。點一下畫面（電腦按空白鍵，VR、AR 按扳機）開始閃爍。<br>
 2. 愈閃愈快：看不出閃爍時再點一下。愈閃愈慢：開始看到閃爍時再點一下。<br>
 3. 停止當下的頻率會自動記錄。按 Esc 或右上角「取消」則不記錄。</p>
@@ -42,6 +52,7 @@
 
 <!-- 依序載入，後面的檔案會用到前面的功能，請勿調換順序 -->
 <script src="js/waveform.js"></script>
+<script src="js/hardware.js"></script>
 <script src="js/test-run.js"></script>
 <script src="js/settings.js"></script>
 <script src="js/records.js"></script>

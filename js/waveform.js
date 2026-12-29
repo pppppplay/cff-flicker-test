@@ -8,6 +8,12 @@
 // 例：60 Hz → 27 Hz，120 Hz → 54 Hz，240 Hz → 108 Hz
 const DISPLAY_LIMIT_RATIO = 0.45;
 
+// 每秒要改變多少 Hz ＝（終點 − 起始）÷ 秒數。例：60 秒內 1 → 120 Hz，每秒約 1.98 Hz
+function ratePerSecond(startFreq, endFreq, seconds) { return Math.abs(endFreq - startFreq) / seconds; }
+
+// 反過來：每秒改變多少 Hz，需要幾秒才會到終點
+function secondsNeeded(startFreq, endFreq, rate) { return Math.abs(endFreq - startFreq) / rate; }
+
 /**
  * 算出某個時間點的亮度（0 全暗，1 全亮）。
  * 低頻時接近「全亮／全暗」切換，高頻時平滑轉為正弦波，減少取樣造成的假影。
