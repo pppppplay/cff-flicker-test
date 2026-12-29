@@ -26,6 +26,24 @@ function waveBrightness(phase, freq, limit) {
   return 0.5 + 0.5 * Math.tanh(sharpness * Math.sin(2 * Math.PI * phase)) / Math.tanh(sharpness);
 }
 
+// 把目標頻率貼齊到最接近且能整除螢幕更新率的頻率（例如 120 Hz 下 120 / k）
+function alignFreqToRefreshRate(freq, refreshRate) {
+  if (!refreshRate || refreshRate <= 0 || !Number.isFinite(freq)) return freq;
+  const maxDiv = Math.max(1, Math.floor(refreshRate / 0.5));
+  const minDiv = Math.max(1, Math.ceil(refreshRate / Math.max(freq, 0.5)));
+  let bestFreq = freq;
+  let bestDiff = Infinity;
+  for (let k = Math.max(1, minDiv - 1); k <= maxDiv; k++) {
+    const candidate = refreshRate / k;
+    const diff = Math.abs(candidate - freq);
+    if (diff < bestDiff) {
+      bestDiff = diff;
+      bestFreq = candidate;
+    }
+  }
+  return bestFreq;
+}
+
 // 螢幕的色碼數值和實際亮度不成正比，以下兩個函式負責換算（sRGB 標準公式）
 function srgbToLinear(c) {
   return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
@@ -41,3 +59,6 @@ function colorAtBrightness(hex, brightness) {
     return linearToSrgb(srgbToLinear(channel) * brightness);
   });
 }
+```[cite: 14]
+
+貼好回「下」我就給 `js/test-run.js`[cite: 13]。
