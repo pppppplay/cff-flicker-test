@@ -59,6 +59,3 @@ function colorAtBrightness(hex, brightness) {
     return linearToSrgb(srgbToLinear(channel) * brightness);
   });
 }
-```[cite: 14]
-
-貼好回「下」我就給 `js/test-run.js`[cite: 13]。
