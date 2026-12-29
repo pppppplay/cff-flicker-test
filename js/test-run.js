@@ -7,7 +7,7 @@
  */
 class TestRun {
   /**
-   * @param {object} config 設定值：uid, mode, f0 起始頻率, f1 終點頻率, sec 秒數, color, shape
+   * @param {object} config 設定值：uid, mode, f0 起始頻率, f1 終點頻率, sec 秒數, color, shape, snapToRate
    * @param {string} device "screen"、"vr" 或 "ar"
    */
   constructor(config, device) {
@@ -55,10 +55,11 @@ class TestRun {
 
     // 頻率隨時間等速改變：起始 +（終點 − 起始）× 時間比例
     this.freq = this.f0 + (this.f1 - this.f0) * elapsed / this.sec;
-    this.phase = (this.phase + steps * this.freq / this.refreshRate) % 1;
+    const activeFreq = this.snapToRate ? alignFreqToRefreshRate(this.freq, this.refreshRate) : this.freq;
+    this.phase = (this.phase + steps * activeFreq / this.refreshRate) % 1;
 
     // 超過設備上限時維持穩定亮度，避免出現錯誤的慢速閃爍
-    this.brightness = this.freq > this.limit ? 0.5 : waveBrightness(this.phase, this.freq, this.limit);
+    this.brightness = activeFreq > this.limit ? 0.5 : waveBrightness(this.phase, activeFreq, this.limit);
     return false;
   }
 
