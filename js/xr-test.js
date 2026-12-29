@@ -63,7 +63,9 @@ async function startXrTest(kind) {
     session.addEventListener("end", () => {
       currentRun = null; busy = false;
       if (finished) addRecord(run);
-      showMessage(failure);
+      showMessage(failure || (finished
+        ? `VR／AR 裝置支援 ${run.supportedRates} Hz，測試時回報 ${run.reportedRate} Hz。${run.rateError}`
+        : ""));
     });
 
     const gl = document.createElement("canvas").getContext("webgl", { xrCompatible: true, alpha: true });
@@ -83,8 +85,29 @@ async function startXrTest(kind) {
       session.end().catch(() => {});
     }, 5000);
 
+    // 要求頭戴裝置改用最高更新率。要在畫面迴圈裡呼叫；沒成功就每隔一段時間再試，最多 3 次
+    let attempts = 0, sinceRequest = 0, rateError = "";
+    const requestTopRate = () => {
+      const rates = session.supportedFrameRates;
+      if (run.state !== "ready" || !rates?.length || !session.updateTargetFrameRate) return;
+      const top = Math.max(...rates);
+      if (session.frameRate === top || attempts >= 3 || (attempts && ++sinceRequest < 60)) return;
+      attempts++; sinceRequest = 0;
+      session.updateTargetFrameRate(top).catch(e => { rateError = e.message; });
+    };
+
+    // 記下裝置回報的資訊，寫進紀錄，方便查更新率為什麼沒提高
+    const describeRate = () => {
+      const rates = session.supportedFrameRates;
+      run.supportedRates = rates?.length ? Array.from(rates).map(Math.round).join("/") : "未提供";
+      run.reportedRate = session.frameRate ? Math.round(session.frameRate) : "未提供";
+      run.rateError = rateError;
+    };
+
     const loop = (time, frame) => {
       gotFrame = true;
+      requestTopRate();
+      describeRate();
       if (finished || currentRun !== run) return;
       if (run.tick(time)) { finished = true; session.end().catch(() => {}); return; }
       session.requestAnimationFrame(loop);
@@ -97,11 +120,6 @@ async function startXrTest(kind) {
       if (pose && run.shape !== "full") drawCircle(layer, pose, color);
     };
     session.requestAnimationFrame(loop);
-
-    // 改用頭戴裝置支援的最高更新率。
-    // 這裡不能用 await 等它完成：部分裝置要開始送畫面後才會完成，等待會造成黑畫面
-    if (session.supportedFrameRates?.length)
-      session.updateTargetFrameRate(Math.max(...session.supportedFrameRates)).catch(() => {});
   } catch (e) {
     currentRun = null; busy = false;
     await session?.end().catch(() => {});

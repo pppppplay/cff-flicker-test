@@ -25,7 +25,10 @@ function addRecord(run) {
     hz: +run.refreshRate.toFixed(1),
     limit: +run.limit.toFixed(1),
     over: run.freq > run.limit,                                  // true 代表這筆不能當作 CFF
-    drop: run.droppedFrames
+    drop: run.droppedFrames,
+    rates: run.supportedRates ?? "",                             // 以下三項只有 VR、AR 有
+    reported: run.reportedRate ?? "",
+    rateError: run.rateError ?? ""
   });
   saveData("cff-rows", records);
   renderRecords();
@@ -67,7 +70,8 @@ const CSV_COLUMNS = [
   ["時間", r => r.time], ["使用者代號", r => r.uid], ["設備", r => DEVICE_NAMES[r.device]], ["方向", r => MODE_NAMES[r.mode]],
   ["起始頻率Hz", r => r.f0], ["終點頻率Hz", r => r.f1], ["設定秒數", r => r.sec], ["每秒變化Hz", r => +ratePerSecond(r.f0, r.f1, r.sec).toFixed(3)], ["顏色", r => r.color], ["形狀", r => SHAPE_NAMES[r.shape]],
   ["停止頻率Hz", r => r.f], ["經過秒數", r => r.t], ["結果", r => r.res === "stopped" ? "已停止" : "時間到未停止"],
-  ["更新率Hz", r => r.hz], ["設備上限Hz", r => r.limit], ["超過設備上限", r => r.over ? "是" : "否"], ["掉格數", r => r.drop]
+  ["更新率Hz", r => r.hz], ["設備上限Hz", r => r.limit], ["超過設備上限", r => r.over ? "是" : "否"], ["掉格數", r => r.drop],
+  ["裝置支援更新率", r => r.rates], ["裝置回報更新率", r => r.reported], ["切換更新率錯誤", r => r.rateError]
 ];
 function buildCsv() {
   const quote = value => {
