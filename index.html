@@ -29,6 +29,7 @@
 </div>
 <div class="w"><div style="font-size:14px">閃爍光顏色</div><div class="sw" id="sw"></div></div>
 <div class="seg w" id="shape"><button data-v="circle">圓形燈</button><button data-v="full">全螢幕</button></div>
+<div class="seg w" id="snapRate"><button data-v="off">配合更新率：關</button><button data-v="on">配合更新率：開</button></div>
 <label class="ck w"><input id="safe" type="checkbox"><span>已確認使用者沒有癲癇或光敏感病史。閃光可能誘發癲癇，不舒服請立刻停止並移開視線。</span></label>
 <div class="go w"><button id="bScreen">螢幕測試</button><button id="bVR">VR 測試</button><button id="bAR">AR 測試</button></div>
 <p id="info" class="w" role="status"></p>
@@ -61,3 +62,450 @@
 <script src="js/main.js"></script>
 </body>
 </html>
+```[cite: 4]
+
+#### 2. `js/waveform.js`
+```javascript
+"use strict";
+/*
+ * waveform.js：計算燈光「現在應該多亮」
+ * 只有數學計算，不碰畫面，所以可以單獨測試。
+ */
+
+// 設備能可靠呈現的最高閃爍頻率＝更新率的 45%
+// 例：60 Hz → 27 Hz，120 Hz → 54 Hz，240 Hz → 108 Hz
+const DISPLAY_LIMIT_RATIO = 0.45;
+
+// 每秒要改變多少 Hz ＝（終點 − 起始）÷ 秒數。例：60 秒內 1 → 120 Hz，每秒約 1.98 Hz
+function ratePerSecond(startFreq, endFreq, seconds) { return Math.abs(endFreq - startFreq) / seconds; }
+
+// 反過來：每秒改變多少 Hz，需要幾秒才會到終點
+function secondsNeeded(startFreq, endFreq, rate) { return Math.abs(endFreq - startFreq) / rate; }
+
+/**
+ * 算出某個時間點的亮度（0 全暗，1 全亮）。
+ * 低頻時接近「全亮／全暗」切換，高頻時平滑轉為正弦波，減少取樣造成的假影。
+ * @param {number} phase 目前在一個閃爍週期中的位置（0 到 1）
+ * @param {number} freq  目前頻率（Hz）
+ * @param {number} limit 設備上限（Hz）
+ */
+function waveBrightness(phase, freq, limit) {
+  const sharpness = Math.max(0.01, 0.5 * (limit / freq - 1)); // 愈大愈接近方波
+  return 0.5 + 0.5 * Math.tanh(sharpness * Math.sin(2 * Math.PI * phase)) / Math.tanh(sharpness);
+}
+
+// 把目標頻率貼齊到最接近且能整除螢幕更新率的頻率（例如 120 Hz 下 120 / k）
+function alignFreqToRefreshRate(freq, refreshRate) {
+  if (!refreshRate || refreshRate <= 0 || !Number.isFinite(freq)) return freq;
+  const maxDiv = Math.max(1, Math.floor(refreshRate / 0.5));
+  const minDiv = Math.max(1, Math.ceil(refreshRate / Math.max(freq, 0.5)));
+  let bestFreq = freq;
+  let bestDiff = Infinity;
+  for (let k = Math.max(1, minDiv - 1); k <= maxDiv; k++) {
+    const candidate = refreshRate / k;
+    const diff = Math.abs(candidate - freq);
+    if (diff < bestDiff) {
+      bestDiff = diff;
+      bestFreq = candidate;
+    }
+  }
+  return bestFreq;
+}
+
+// 螢幕的色碼數值和實際亮度不成正比，以下兩個函式負責換算（sRGB 標準公式）
+function srgbToLinear(c) {
+  return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+}
+function linearToSrgb(c) {
+  return c <= 0.0031308 ? 12.92 * c : 1.055 * c ** (1 / 2.4) - 0.055;
+}
+
+// 把 "#ff0000" 這種色碼套用亮度，回傳 [紅, 綠, 藍]，每個值 0 到 1
+function colorAtBrightness(hex, brightness) {
+  return [1, 3, 5].map(i => {
+    const channel = parseInt(hex.slice(i, i + 2), 16) / 255;
+    return linearToSrgb(srgbToLinear(channel) * brightness);
+  });
+}
+```[cite: 14]
+
+#### 3. `js/test-run.js`
+```javascript
+"use strict";
+/*
+ * test-run.js：一次測試的核心流程
+ * 螢幕、VR、AR 都用同一個 TestRun，所以三種設備的計算方式完全相同。
+ *
+ * 流程：ready（穩定亮著，同時量更新率）→ running（閃爍）→ 結束
+ */
+class TestRun {
+  /**
+   * @param {object} config 設定值：uid, mode, f0 起始頻率, f1 終點頻率, sec 秒數, color, shape, snapToRate
+   * @param {string} device "screen"、"vr" 或 "ar"
+   */
+  constructor(config, device) {
+    Object.assign(this, config);
+    this.device = device;
+    this.state = "ready";
+    this.freq = config.f0;      // 目前頻率
+    this.brightness = 0.5;      // 目前亮度
+    this.phase = 0;             // 閃爍週期中的位置
+    this.frames = 0;            // 開始閃爍後經過的畫面格數
+    this.droppedFrames = 0;     // 設備來不及顯示而漏掉的格數
+    this.frameTimes = [];       // 準備階段每一格的間隔，用來計算更新率
+    this.previousTime = 0;
+    this.startRequested = false;
+    this.stopRequested = false;
+    this.result = null;         // "stopped" 使用者按停止；"timeout" 時間到
+  }
+
+  // 使用者點畫面、按空白鍵或扳機：第一次是開始，第二次是停止
+  press() {
+    if (this.state === "ready") this.startRequested = true;
+    else this.stopRequested = true;
+  }
+
+  // 每顯示一格畫面呼叫一次（time 單位為毫秒）。回傳 true 代表測試結束
+  tick(time) {
+    const interval = this.previousTime ? time - this.previousTime : 0;
+    this.previousTime = time;
+
+    if (this.state === "ready") {
+      if (interval > 0) this.frameTimes.push(interval);
+      if (this.frameTimes.length > 120) this.frameTimes.shift();
+      if (this.startRequested && this.frameTimes.length >= 40) this.begin();
+      return false;
+    }
+    if (this.stopRequested) { this.result = "stopped"; return true; }
+
+    // 這次經過幾格；大於 1 代表中間有掉格
+    const steps = Math.max(1, Math.round(interval * this.refreshRate / 1000));
+    this.frames += steps;
+    this.droppedFrames += steps - 1;
+
+    const elapsed = this.elapsedSeconds();
+    if (elapsed >= this.sec) { this.freq = this.f1; this.result = "timeout"; return true; }
+
+    // 頻率隨時間等速改變：起始 +（終點 − 起始）× 時間比例
+    this.freq = this.f0 + (this.f1 - this.f0) * elapsed / this.sec;
+    const activeFreq = this.snapToRate ? alignFreqToRefreshRate(this.freq, this.refreshRate) : this.freq;
+    this.phase = (this.phase + steps * activeFreq / this.refreshRate) % 1;
+
+    // 超過設備上限時維持穩定亮度，避免出現錯誤的慢速閃爍
+    this.brightness = activeFreq > this.limit ? 0.5 : waveBrightness(this.phase, activeFreq, this.limit);
+    return false;
+  }
+
+  // 開始閃爍：每次測試都重新量更新率，因為全螢幕、VR、AR 的更新率可能不同
+  begin() {
+    this.refreshRate = estimateRefreshRate(this.frameTimes);
+    this.limit = displayLimit(this.refreshRate);
+    this.state = "running";
+  }
+
+  elapsedSeconds() { return this.frames / this.refreshRate; }
+
+  // 目前要畫出的顏色 [紅, 綠, 藍]，每個值 0 到 1
+  currentColor() { return colorAtBrightness(this.color, this.brightness); }
+}
+```[cite: 13]
+
+#### 4. `js/settings.js`
+```javascript
+"use strict";
+/*
+ * settings.js：設定畫面
+ * 管理使用者代號、方向、頻率、秒數、每秒變化量、顏色、形狀、更新率對齊開關，並檢查輸入是否正確。
+ * 也負責顯示硬體偵測結果。
+ */
+const $ = id => document.getElementById(id);
+
+// 從瀏覽器讀取、儲存資料（無法使用時不影響測試）
+function loadData(key, fallback) {
+  try { return JSON.parse(localStorage.getItem(key)) || fallback; } catch (e) { return fallback; }
+}
+function saveData(key, value) {
+  try { localStorage.setItem(key, JSON.stringify(value)); } catch (e) {}
+}
+
+// 預設值；要改預設的頻率或秒數，改這裡就好
+const DEFAULT_SETTINGS = {
+  uid: "",
+  mode: "up",                              // up 愈閃愈快，down 愈閃愈慢
+  up: { f0: 1, f1: 60, sec: 60 },          // f0 起始頻率，f1 終點頻率，sec 秒數
+  down: { f0: 100, f1: 10, sec: 90 },
+  color: "#ffffff",
+  shape: "circle",                         // circle 圓形燈，full 全螢幕
+  snapToRate: false                        // 預設關：是否貼齊最接近且可整除更新率的頻率
+};
+const COLORS = [["白", "#ffffff"], ["紅", "#ff0000"], ["綠", "#00ff00"], ["藍", "#0000ff"], ["黃", "#ffff00"]];
+const LIMIT_TOLERANCE = 0.2;                // 每次量到的上限會有微小誤差（Hz）
+const NUMBER_FIELDS = ["f0", "f1", "sec"];
+
+const settings = Object.assign({}, DEFAULT_SETTINGS, loadData("cff-set", {}));
+let currentRun = null;                     // 正在進行的 TestRun
+let busy = false;                          // 測試中，避免重複啟動
+let message = "";                          // 要顯示給使用者的訊息
+const xrSupported = { vr: false, ar: false };
+
+// 這次測試要用的設定值
+function currentConfig() {
+  return {
+    ...settings[settings.mode],
+    uid: settings.uid.trim(),
+    mode: settings.mode,
+    color: settings.color,
+    shape: settings.shape,
+    snapToRate: settings.snapToRate
+  };
+}
+
+// 檢查設定，回傳錯誤訊息；沒問題則回傳空字串
+function settingsError() {
+  const range = settings[settings.mode];
+  if (!settings.uid.trim()) return "請輸入使用者代號。";
+  if (!NUMBER_FIELDS.every(k => $(k).value !== "" && $(k).checkValidity())) return "頻率請輸入 0.5–200，秒數請輸入 1–600。";
+  if (!$("rate").checkValidity() || $("rate").value === "") return "每秒變化量請輸入大於 0 的數字。";
+  if (!hardware.limit) return "正在偵測硬體上限，請稍候…";
+  if (settings.mode === "up" && range.f1 <= range.f0) return "愈閃愈快時，終點頻率要高於起始頻率。";
+  if (settings.mode === "down" && range.f1 >= range.f0) return "愈閃愈慢時，終點頻率要低於起始頻率。";
+  if (!$("safe").checked) return "請先勾選安全確認。";
+  return "";
+}
+
+// 把設定值顯示到畫面上
+function renderSettings() {
+  $("uid").value = settings.uid;
+  $("color").value = settings.color;
+  for (const k of NUMBER_FIELDS) $(k).value = settings[settings.mode][k];
+  $("rateName").textContent = settings.mode === "up" ? "每秒增加 (Hz)" : "每秒減少 (Hz)";
+  showRate();
+  for (const group of ["mode", "shape"])
+    for (const button of $(group).children) button.setAttribute("aria-pressed", button.dataset.v === settings[group]);
+  for (const button of $("snapRate").children)
+    button.setAttribute("aria-pressed", button.dataset.v === (settings.snapToRate ? "on" : "off"));
+  $("lamp").className = settings.shape;
+  $("lamp").style.background = settings.color;
+}
+
+// 小數最多三位，去掉多餘的 0
+function tidy(number) { return String(+number.toFixed(3)); }
+
+// 依起始、終點、秒數，算出每秒變化量並顯示
+function showRate() {
+  const { f0, f1, sec } = settings[settings.mode], rate = ratePerSecond(f0, f1, sec);
+  $("rate").value = Number.isFinite(rate) && rate > 0 ? tidy(rate) : "";
+}
+
+// 使用者直接輸入每秒變化量時，反過來算出秒數
+function applyRate() {
+  const range = settings[settings.mode], rate = Number($("rate").value);
+  if (!(rate > 0)) return;
+  const sec = +secondsNeeded(range.f0, range.f1, rate).toFixed(3);
+  settings[settings.mode] = { ...range, sec };
+  $("sec").value = sec;
+}
+
+// 顯示硬體偵測結果
+function renderHardware() {
+  const done = !!hardware.limit;
+  $("hw").textContent = done
+    ? `螢幕更新率 ${hardware.refreshRate.toFixed(1)} Hz，最高可測 ${hardware.limit.toFixed(1)} Hz`
+    : "正在偵測硬體上限…";
+  $("hwNote").textContent = !done ? "" : hardware.limit < 50
+    ? "一般人的 CFF 約 30–50 Hz，這台設備可能測不到。請改用 120 Hz 以上的螢幕，並在系統設定中開啟高更新率。"
+    : "可涵蓋一般人的 CFF 範圍（約 30–50 Hz）。";
+}
+
+function runDetection() {
+  detectHardware(() => { renderHardware(); updateControls(); });
+  renderHardware(); updateControls();
+}
+
+// 把設備上限填入設定：愈閃愈快填終點，愈閃愈慢填起始
+function applyLimit() {
+  const field = settings.mode === "up" ? "f1" : "f0";
+  settings[settings.mode] = { ...settings[settings.mode], [field]: Math.floor(hardware.limit + LIMIT_TOLERANCE) };
+  renderSettings(); showMessage("");
+}
+
+// 沒有錯誤時的提示：說明變化速度，並提醒是否超過設備上限
+function readyText() {
+  const { f0, f1, sec } = settings[settings.mode], verb = settings.mode === "up" ? "增加" : "減少";
+  let text = `可以開始。每秒${verb} ${tidy(ratePerSecond(f0, f1, sec))} Hz，${tidy(sec)} 秒從 ${f0} 到 ${f1} Hz。`;
+  if (Math.max(f0, f1) > hardware.limit + LIMIT_TOLERANCE) text += `超過 ${hardware.limit.toFixed(1)} Hz 的部分，這台螢幕閃不出來，燈會穩定亮著。`;
+  if (!xrSupported.vr && !xrSupported.ar) text += "VR、AR 要用支援 WebXR 的頭戴裝置瀏覽器開啟。";
+  return text;
+}
+
+// 儲存設定，並更新按鈕能不能按、提示文字
+function updateControls() {
+  saveData("cff-set", settings);
+  const error = settingsError(), blocked = !!error || busy;
+  $("bScreen").disabled = blocked;
+  $("bVR").disabled = blocked || !xrSupported.vr;
+  $("bAR").disabled = blocked || !xrSupported.ar;
+  $("info").textContent = message || error || readyText();
+  $("detect").disabled = $("useLimit").disabled = !hardware.limit || busy;
+}
+function showMessage(text) { message = text; updateControls(); }
+
+// 綁定所有設定欄位的操作
+function setupSettings() {
+  $("sw").innerHTML = COLORS.map(([name, hex]) =>
+    `<button data-c="${hex}" aria-label="${name}色" title="${name}" style="background:${hex}"></button>`).join("") +
+    '<input id="color" type="color" aria-label="自訂顏色">';
+
+  $("uid").oninput = e => { settings.uid = e.target.value; showMessage(""); };
+  for (const k of NUMBER_FIELDS) $(k).oninput = e => {
+    settings[settings.mode] = { ...settings[settings.mode], [k]: Number(e.target.value) };
+    showRate(); showMessage("");
+  };
+  $("rate").oninput = () => { applyRate(); showMessage(""); };
+  $("detect").onclick = runDetection;
+  $("useLimit").onclick = applyLimit;
+  for (const group of ["mode", "shape"]) $(group).onclick = e => {
+    if (!e.target.dataset.v) return;
+    settings[group] = e.target.dataset.v; renderSettings(); showMessage("");
+  };
+  $("snapRate").onclick = e => {
+    if (!e.target.dataset.v) return;
+    settings.snapToRate = e.target.dataset.v === "on";
+    renderSettings(); showMessage("");
+  };
+  const setColor = hex => { settings.color = hex; renderSettings(); updateControls(); };
+  $("sw").onclick = e => { if (e.target.dataset.c) setColor(e.target.dataset.c); };
+  $("color").oninput = e => setColor(e.target.value);
+  $("safe").onchange = () => showMessage("");
+}
+```[cite: 12]
+
+#### 5. `js/records.js`（已加上「配合更新率」紀錄與 CSV 欄位，也強化 `colorName` 比對）
+```javascript
+"use strict";
+/*
+ * records.js：測試紀錄
+ * 儲存每次結果、顯示表格、匯出 CSV、刪除紀錄。
+ */
+const MODE_NAMES = { up: "愈閃愈快", down: "愈閃愈慢" };
+const SHAPE_NAMES = { circle: "圓形燈", full: "全螢幕" };
+const DEVICE_NAMES = { screen: "螢幕", vr: "VR", ar: "AR" };
+
+// 把色碼換成顏色名稱；自己調的顏色沒有名稱，顯示「自訂」加色碼
+function colorName(hex) {
+  const target = String(hex ?? "").trim().toLowerCase();
+  const found = COLORS.find(([, code]) => code.toLowerCase() === target);
+  return found ? found[0] + "色" : `自訂 ${hex}`;
+}
+
+let records = loadData("cff-rows", []);
+
+function localTime() {
+  const d = new Date(), pad = n => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+}
+
+// 測試結束後，把結果存成一筆紀錄
+function addRecord(run) {
+  records.push({
+    time: localTime(), uid: run.uid, device: run.device, mode: run.mode,
+    f0: run.f0, f1: run.f1, sec: run.sec, color: run.color, shape: run.shape,
+    snapToRate: !!run.snapToRate,
+    f: run.result === "stopped" ? +run.freq.toFixed(2) : null,   // 停止當下的頻率；沒按停止則留空
+    t: +run.elapsedSeconds().toFixed(2),
+    res: run.result,
+    hz: +run.refreshRate.toFixed(1),
+    limit: +run.limit.toFixed(1),
+    over: run.freq > run.limit,                                  // true 代表這筆不能當作 CFF
+    drop: run.droppedFrames,
+    rates: run.supportedRates ?? "",                             // 以下三項只有 VR、AR 有
+    reported: run.reportedRate ?? "",
+    rateError: run.rateError ?? ""
+  });
+  saveData("cff-rows", records);
+  renderRecords();
+}
+
+// 需要提醒的狀況
+function recordNote(r) {
+  return [
+    r.res === "timeout" && "時間到未停止",
+    r.over && r.res === "stopped" && `超過設備上限 ${r.limit} Hz`,
+    r.drop > 0.02 * r.t * r.hz && "畫面掉格"
+  ].filter(Boolean).join("、");
+}
+
+// 顯示最近一次結果和表格（最新的在最上面，最多顯示 200 筆）
+function renderRecords() {
+  const table = $("tb"); table.textContent = "";
+  const addRow = (cells, tag) => {
+    const row = table.insertRow();
+    cells.forEach(text => { const cell = document.createElement(tag); cell.textContent = text; row.append(cell); });
+  };
+  if (records.length) addRow(["使用者", "停止頻率", "方向", "起始→終點", "秒數", "每秒變化", "顏色", "形狀", "更新率對齊", "設備", "時間", "備註"], "th");
+  records.slice(-200).reverse().forEach(r => addRow([
+    r.uid, r.f === null ? "—" : r.f.toFixed(1) + " Hz", MODE_NAMES[r.mode], `${r.f0}→${r.f1} Hz`, r.sec, tidy(ratePerSecond(r.f0, r.f1, r.sec)) + " Hz",
+    colorName(r.color), SHAPE_NAMES[r.shape], r.snapToRate ? "開" : "關", DEVICE_NAMES[r.device], r.time, recordNote(r)], "td"));
+
+  const last = records[records.length - 1], box = $("last");
+  box.textContent = last ? "" : "還沒有紀錄。";
+  if (last) {
+    const value = document.createElement("b"), note = recordNote(last);
+    value.textContent = last.f === null ? "未停止" : last.f.toFixed(1) + " Hz";
+    box.append(value, ` ${last.uid}，${MODE_NAMES[last.mode]}${note ? "（" + note + "）" : ""}`);
+  }
+  for (const id of ["save", "copy", "undo", "clear"]) $(id).disabled = !records.length;
+}
+
+// CSV 的欄位：[標題, 取值方式]。要增減欄位，改這裡就好
+const CSV_COLUMNS = [
+  ["時間", r => r.time], ["使用者代號", r => r.uid], ["設備", r => DEVICE_NAMES[r.device]], ["方向", r => MODE_NAMES[r.mode]],
+  ["起始頻率Hz", r => r.f0], ["終點頻率Hz", r => r.f1], ["設定秒數", r => r.sec], ["每秒變化Hz", r => +ratePerSecond(r.f0, r.f1, r.sec).toFixed(3)], ["顏色", r => colorName(r.color)], ["形狀", r => SHAPE_NAMES[r.shape]],
+  ["配合更新率", r => r.snapToRate ? "開" : "關"],
+  ["停止頻率Hz", r => r.f], ["經過秒數", r => r.t], ["結果", r => r.res === "stopped" ? "已停止" : "時間到未停止"],
+  ["更新率Hz", r => r.hz], ["設備上限Hz", r => r.limit], ["超過設備上限", r => r.over ? "是" : "否"], ["掉格數", r => r.drop],
+  ["裝置支援更新率", r => r.rates], ["裝置回報更新率", r => r.reported], ["切換更新率錯誤", r => r.rateError]
+];
+function buildCsv() {
+  const quote = value => {
+    let s = String(value ?? "");
+    if (/^[=+\-@]/.test(s)) s = "'" + s;   // 避免 Excel 把文字當成公式執行
+    return '"' + s.replace(/"/g, '""') + '"';
+  };
+  const lines = [CSV_COLUMNS.map(c => c[0]), ...records.map(r => CSV_COLUMNS.map(c => c[1](r)))];
+  return lines.map(line => line.map(quote).join(",")).join("\r\n");
+}
+
+// 綁定匯出、複製、刪除按鈕
+function setupRecords() {
+  $("save").onclick = () => {
+    const link = document.createElement("a");
+    link.href = URL.createObjectURL(new Blob(["\ufeff" + buildCsv()], { type: "text/csv" })); // \ufeff 讓 Excel 正確顯示中文
+    link.download = "CFF_" + localTime().replace(/[-:]/g, "").replace(" ", "_") + ".csv";
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(link.href), 10000);
+  };
+  $("copy").onclick = async () => {
+    try { await navigator.clipboard.writeText(buildCsv()); $("copy").textContent = "已複製"; }
+    catch (e) { $("copy").textContent = "無法複製"; }
+    setTimeout(() => { $("copy").textContent = "複製 CSV"; }, 1500);
+  };
+  $("undo").onclick = () => { records.pop(); saveData("cff-rows", records); renderRecords(); };
+
+  let confirmUntil = 0;                    // 全部清除要在 4 秒內按兩次
+  $("clear").onclick = () => {
+    if (Date.now() > confirmUntil) {
+      confirmUntil = Date.now() + 4000;
+      $("clear").textContent = "再按一次確認清除";
+      setTimeout(() => { $("clear").textContent = "全部清除"; }, 4000);
+      return;
+    }
+    confirmUntil = 0; records = []; saveData("cff-rows", records); renderRecords();
+    $("clear").textContent = "全部清除";
+  };
+}
+```[cite: 10]
+
+---
+
+如果你在 GitHub 線上編輯或部署完後發現畫面沒變或報錯，把錯誤訊息或截圖貼上來，我再幫你排查！
