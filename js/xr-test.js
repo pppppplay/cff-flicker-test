@@ -50,7 +50,7 @@ function createLampRenderer(gl) {
 async function startXrTest(kind) {
   if (settingsError() || busy) return;
   busy = true; updateControls();
-  let session = null;
+  let session = null, failure = "";
   try {
     session = await navigator.xr.requestSession("immersive-" + kind);
     const run = currentRun = new TestRun(currentConfig(), kind);
@@ -63,19 +63,28 @@ async function startXrTest(kind) {
     session.addEventListener("end", () => {
       currentRun = null; busy = false;
       if (finished) addRecord(run);
-      showMessage("");
+      showMessage(failure);
     });
 
     const gl = document.createElement("canvas").getContext("webgl", { xrCompatible: true, alpha: true });
     const drawCircle = createLampRenderer(gl);
     session.updateRenderState({ baseLayer: new XRWebGLLayer(session, gl) });
 
-    // 改用頭戴裝置支援的最高更新率
-    if (session.supportedFrameRates?.length)
-      await session.updateTargetFrameRate(Math.max(...session.supportedFrameRates)).catch(() => {});
     const viewerSpace = await session.requestReferenceSpace("viewer");
 
+    // 更新率改變時，丟掉改變前量到的畫面間隔
+    session.addEventListener("frameratechange", () => { if (run.state === "ready") run.frameTimes = []; });
+
+    // 5 秒內沒有收到任何畫面，就離開並顯示原因，避免一直停在黑畫面
+    let gotFrame = false;
+    setTimeout(() => {
+      if (gotFrame || currentRun !== run) return;
+      failure = "頭戴裝置沒有送出畫面";
+      session.end().catch(() => {});
+    }, 5000);
+
     const loop = (time, frame) => {
+      gotFrame = true;
       if (finished || currentRun !== run) return;
       if (run.tick(time)) { finished = true; session.end().catch(() => {}); return; }
       session.requestAnimationFrame(loop);
@@ -88,10 +97,15 @@ async function startXrTest(kind) {
       if (pose && run.shape !== "full") drawCircle(layer, pose, color);
     };
     session.requestAnimationFrame(loop);
+
+    // 改用頭戴裝置支援的最高更新率。
+    // 這裡不能用 await 等它完成：部分裝置要開始送畫面後才會完成，等待會造成黑畫面
+    if (session.supportedFrameRates?.length)
+      session.updateTargetFrameRate(Math.max(...session.supportedFrameRates)).catch(() => {});
   } catch (e) {
     currentRun = null; busy = false;
     await session?.end().catch(() => {});
-    showMessage(`無法啟動 ${kind.toUpperCase()}，請確認裝置與瀏覽器權限。`);
+    showMessage(`無法啟動 ${kind.toUpperCase()}：${e.message}`);
   }
 }
 
